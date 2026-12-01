@@ -116,6 +116,17 @@ export interface CategoryMultiple {
   live_n: number;
   raw_median: number | null;
   multiple: number;
+  low: number;
+  high: number;
+}
+
+/** Quartile by linear interpolation; xs must be non-empty. */
+function quantile(xs: number[], q: number): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const pos = (s.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return s[lo]! + (s[hi]! - s[lo]!) * (pos - lo);
 }
 
 /** Multiple per category, from the snapshot's own live tokens. */
@@ -134,7 +145,9 @@ export function categoryMultiples(snapshot: Snapshot): { global: number; byCateg
     const n = xs.length;
     const raw = median(xs);
     const shrunk = (n * raw + MODEL.shrink_k * global) / (n + MODEL.shrink_k);
-    byCategory.set(category, { category, live_n: n, raw_median: raw, multiple: clamp(shrunk) });
+    const low = clamp(quantile(xs, 0.25));
+    const high = clamp(quantile(xs, 0.75));
+    byCategory.set(category, { category, live_n: n, raw_median: raw, multiple: clamp(shrunk), low: Math.min(low, high), high: Math.max(low, high) });
   }
   return { global, byCategory };
 }
@@ -157,6 +170,8 @@ export interface Valuation {
   growth_mult: number;
   maturity_mult: number;
   implied_value_usd: number;
+  implied_low_usd: number;
+  implied_high_usd: number;
 }
 
 export function valuate(p: SnapshotProtocol, snapshot: Snapshot, mult: ReturnType<typeof categoryMultiples>): Valuation {
@@ -170,6 +185,12 @@ export function valuate(p: SnapshotProtocol, snapshot: Snapshot, mult: ReturnTyp
   const ageForModel = age ?? MODEL.unknown_age_days;
   const maturity_mult = MODEL.maturity_floor + (Math.min(ageForModel, MODEL.maturity_days) / MODEL.maturity_days) * MODEL.maturity_range;
   const implied = Math.max(1, Math.round(p.tvl_usd * fdv_multiple * growth_mult * maturity_mult));
+  // Range: the category's own quartiles in place of the shrunk multiple. Global fallback has no quartiles, so the range is the mid value both ways.
+  // The mid multiple is shrunk toward the global one and can sit outside the quartiles, so the range always contains it.
+  const lowM = Math.min(fdv_multiple, cm ? cm.low : fdv_multiple);
+  const highM = Math.max(fdv_multiple, cm ? cm.high : fdv_multiple);
+  const implied_low_usd = Math.max(1, Math.round(p.tvl_usd * lowM * growth_mult * maturity_mult));
+  const implied_high_usd = Math.max(implied, Math.round(p.tvl_usd * highM * growth_mult * maturity_mult));
   return {
     slug: p.slug,
     name: p.name,
@@ -188,6 +209,8 @@ export function valuate(p: SnapshotProtocol, snapshot: Snapshot, mult: ReturnTyp
     growth_mult,
     maturity_mult,
     implied_value_usd: implied,
+    implied_low_usd,
+    implied_high_usd,
   };
 }
 
@@ -227,6 +250,8 @@ export interface BoardRow {
   watchlist: boolean;
   versioned: boolean;
   implied_value_usd: number;
+  implied_low_usd: number;
+  implied_high_usd: number;
   model: {
     fdv_multiple: number;
     multiple_source: 'category' | 'global';
@@ -278,6 +303,8 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     watchlist: v.watchlist,
     versioned: v.versioned,
     implied_value_usd: v.implied_value_usd,
+    implied_low_usd: v.implied_low_usd,
+    implied_high_usd: v.implied_high_usd,
     model: {
       fdv_multiple: round4(v.fdv_multiple),
       multiple_source: v.multiple_source,
@@ -346,6 +373,8 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
   for (let i = 0; i < board.length; i++) {
     if (board[i]!.rank !== i + 1) return `rank ${board[i]!.rank} at position ${i + 1}`;
     if (i > 0 && board[i]!.implied_value_usd > board[i - 1]!.implied_value_usd) return `values rise at rank ${i + 1}`;
+    const r = board[i]!;
+    if (!(r.implied_low_usd <= r.implied_value_usd && r.implied_value_usd <= r.implied_high_usd)) return `${r.slug}: range does not bracket the mid value`;
   }
   if (new Set(board.map((r) => r.implied_value_usd)).size < 2) return 'all implied values equal';
   return null;

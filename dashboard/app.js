@@ -88,7 +88,7 @@
       return '<tr tabindex="0" data-slug="' + esc(r.slug) + '"' + sel + '>' +
         '<td class="num">' + r.rank + '</td>' +
         '<td><div class="name">' + esc(r.name) + tag + '</div><div class="muted">' + esc(r.category) + ' · ' + esc(r.chains.slice(0, 3).join(', ')) + '</div></td>' +
-        '<td class="num">' + money(r.implied_value_usd) + '<div class="bar"><span style="width:' + w.toFixed(2) + '%"></span></div></td>' +
+        '<td class="num">' + money(r.implied_value_usd) + '<div class="muted">' + money(r.implied_low_usd) + ' to ' + money(r.implied_high_usd) + '</div><div class="bar"><span style="width:' + w.toFixed(2) + '%"></span></div></td>' +
         '<td class="num">' + money(r.tvl_usd) + '</td>' +
         '<td class="num ' + (r.change_7d === null ? '' : r.change_7d >= 0 ? 'pos' : 'neg') + '">' + pct(r.change_7d) + '</td>' +
         '<td class="num">' + age(r.age_days) + '</td>' +
@@ -120,7 +120,9 @@
       '<h2>#' + r.rank + ' ' + esc(r.name) + '</h2>' +
       '<div class="muted">' + esc(r.category) + ' · ' + esc(r.chains.join(', ')) + (r.versioned ? ' · versioned name' : '') + '</div>' +
       '<div class="grid">' +
-      kv('Implied value', money(r.implied_value_usd)) +
+      kv('Implied value (mid)', money(r.implied_value_usd)) +
+      kv('Range low', money(r.implied_low_usd)) +
+      kv('Range high', money(r.implied_high_usd)) +
       kv('TVL', money(r.tvl_usd)) +
       kv('7d TVL change', pct(r.change_7d)) +
       kv('Age since listing', age(r.age_days)) +
